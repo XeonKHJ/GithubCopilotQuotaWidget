@@ -1,0 +1,13 @@
+/.packages/
+/out/
+/.vs/
+/.vscode/
+/.env
+/.env.*
+*.pfx
+*.p12
+*.pem
+*.key
+*.snk
+*.user
+*.suo

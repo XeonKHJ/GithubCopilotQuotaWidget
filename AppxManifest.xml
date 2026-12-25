@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+         xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap uap3 com rescap">
+  <Identity Name="CopilotQuotaWidget" Publisher="CN=Copilot Quota Widget" Version="1.7.0.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>Copilot Quota</DisplayName>
+    <PublisherDisplayName>Copilot Quota Widget</PublisherDisplayName>
+    <Logo>Assets\Store.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22621.0" MaxVersionTested="10.0.28000.0" />
+    <PackageDependency Name="Microsoft.WindowsAppRuntime.2" Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US" MinVersion="2.7.2.0" />
+  </Dependencies>
+  <Resources><Resource Language="en-us" /></Resources>
+  <Applications>
+    <Application Id="Quota" Executable="CopilotQuota.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Copilot Quota" Description="GitHub Copilot usage widget"
+                          Square150x150Logo="Assets\Logo150.png" Square44x44Logo="Assets\Logo44.png"
+                          BackgroundColor="transparent" AppListEntry="none" />
+      <Extensions>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="CopilotQuota.exe" DisplayName="Copilot Quota" Arguments="--widget-server">
+              <com:Class Id="8185b817-ce47-4d81-8b1d-94dbb5a519f2" DisplayName="Copilot Quota provider" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
+        <uap3:Extension Category="windows.appExtension">
+          <uap3:AppExtension Name="com.microsoft.windows.widgets" DisplayName="Copilot Quota" Id="QuotaWidget" PublicFolder="Assets">
+            <uap3:Properties>
+              <WidgetProvider>
+                <ProviderIcons><Icon Path="Assets\Logo44.png" /></ProviderIcons>
+                <Activation><CreateInstance ClassId="8185b817-ce47-4d81-8b1d-94dbb5a519f2" /></Activation>
+                <Definitions>
+                  <Definition Id="CopilotQuota" DisplayName="Copilot Quota" AllowMultiple="false"
+                              Description="Remaining GitHub Copilot AI credits and next reset."
+                              AdditionalInfoUri="https://github.com/settings/billing/ai_usage">
+                    <Capabilities><Capability><Size Name="small" /><Size Name="medium" /><Size Name="large" /></Capability></Capabilities>
+                    <ThemeResources>
+                      <Icons><Icon Path="Assets\Logo44.png" /></Icons>
+                      <Screenshots><Screenshot Path="Assets\PreviewDark.png" DisplayAltText="Copilot quota card with a credits balance and progress meter" /></Screenshots>
+                      <LightMode><Screenshots><Screenshot Path="Assets\PreviewLight.png" DisplayAltText="Copilot quota card in light mode" /></Screenshots></LightMode>
+                    </ThemeResources>
+                  </Definition>
+                </Definitions>
+              </WidgetProvider>
+            </uap3:Properties>
+          </uap3:AppExtension>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
+</Package>

@@ -1,0 +1,62 @@
+#pragma once
+
+#include <windows.h>
+#include <chrono>
+#include <optional>
+#include <string>
+#include <vector>
+#include <winrt/Windows.Data.Json.h>
+
+namespace quota {
+using Clock = std::chrono::system_clock;
+
+struct Balance {
+    double remaining{};
+    double used{};
+    double entitlement{};
+    double overage{};
+    bool unlimited{};
+    bool credits{};
+    std::optional<Clock::time_point> reset;
+};
+
+struct ModelUsage {
+    std::wstring name;
+    double credits{};
+    double amount{};
+    double additional{};
+    double additionalAmount{};
+};
+
+struct Billing {
+    bool connected{};
+    bool ok{};
+    std::wstring message;
+    std::wstring period;
+    std::vector<ModelUsage> models;
+    double additionalAmount{};
+};
+
+enum class Status { Ready, Loading, MissingCli, SignIn, UpdateCli, Unavailable };
+struct Reading {
+    Status status{Status::Unavailable};
+    std::optional<Balance> balance;
+    Clock::time_point fetched{};
+};
+
+enum class Frame { Incomplete, Complete, Invalid };
+Frame TakeFrame(std::string& buffer, std::string& body);
+Reading ParseReply(winrt::Windows::Data::Json::JsonObject const& reply);
+Reading ReadBalance();
+struct View {
+    size_t page{};
+    bool signingIn{};
+    std::wstring signInCode, signInUri, notice;
+};
+winrt::hstring CardData(Reading const& reading, Billing const& billing = {}, View const& view = {});
+std::wstring Number(double value);
+std::wstring Money(double value);
+extern wchar_t const CardTemplate[];
+inline constexpr wchar_t BillingUrl[] = L"https://github.com/settings/billing/ai_usage?period=3&group=7&chart_selection=2&view=models";
+inline constexpr GUID ProviderId{0x8185b817, 0xce47, 0x4d81, {0x8b, 0x1d, 0x94, 0xdb, 0xb5, 0xa5, 0x19, 0xf2}};
+}
