@@ -337,4 +337,35 @@ wchar_t const CardTemplate[] = LR"json({
     ]}
   ]
 })json";
+hstring SettingsData(std::wstring_view login, bool connected, std::wstring_view notice) {
+    JsonObject data;
+    data.SetNamedValue(L"connected", JsonValue::CreateBooleanValue(connected));
+    data.SetNamedValue(L"account", JsonValue::CreateStringValue(
+        !connected ? L"Not connected" : login.empty() ? L"Connected" : L"Signed in as " + std::wstring(login)));
+    data.SetNamedValue(L"notice", JsonValue::CreateStringValue(notice));
+    data.SetNamedValue(L"apps", JsonValue::CreateStringValue(AuthorizedAppsUrl));
+    return data.Stringify();
+}
+
+wchar_t const SettingsTemplate[] = LR"json({
+  "$schema":"http://adaptivecards.io/schemas/adaptive-card.json",
+  "type":"AdaptiveCard","version":"1.5",
+  "body":[
+    {"type":"TextBlock","text":"GitHub account","weight":"bolder","spacing":"none"},
+    {"type":"TextBlock","text":"${account}","size":"small","isSubtle":true,"wrap":true,"spacing":"small"},
+    {"type":"TextBlock","text":"Signing out removes the saved token from this PC. Revoke the app on GitHub to end access there too.",
+     "size":"small","wrap":true,"spacing":"small","$when":"${connected && $host.widgetSize != 'small'}"},
+    {"type":"TextBlock","text":"${notice}","size":"small","color":"attention","wrap":true,"spacing":"small","$when":"${notice != ''}"},
+    {"type":"ActionSet","spacing":"medium","actions":[
+      {"type":"Action.Execute","title":"Sign out","verb":"signOut","$when":"${connected}"},
+      {"type":"Action.Execute","title":"Connect GitHub","verb":"connect","$when":"${!connected}"},
+      {"type":"Action.Execute","title":"Done","verb":"exitCustomization"}
+    ]},
+    {"type":"RichTextBlock","spacing":"medium","$when":"${$host.widgetSize != 'small'}","inlines":[
+      {"type":"TextRun","text":"Authorized GitHub Apps","underline":true,"color":"accent","size":"small",
+       "selectAction":{"type":"Action.OpenUrl","url":"${apps}","title":"Open Authorized GitHub Apps"}}
+    ]}
+  ]
+})json";
+
 }

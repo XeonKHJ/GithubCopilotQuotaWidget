@@ -5,7 +5,7 @@
          xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="uap uap3 com rescap">
-  <Identity Name="CopilotQuotaWidget" Publisher="CN=Copilot Quota Widget" Version="1.8.0.0" ProcessorArchitecture="x64" />
+  <Identity Name="CopilotQuotaWidget" Publisher="CN=Copilot Quota Widget" Version="1.9.0.0" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>Copilot Quota</DisplayName>
     <PublisherDisplayName>Copilot Quota Widget</PublisherDisplayName>
@@ -36,7 +36,7 @@
                 <ProviderIcons><Icon Path="Assets\Logo44.png" /></ProviderIcons>
                 <Activation><CreateInstance ClassId="8185b817-ce47-4d81-8b1d-94dbb5a519f2" /></Activation>
                 <Definitions>
-                  <Definition Id="CopilotQuota" DisplayName="Copilot Quota" AllowMultiple="false"
+                  <Definition Id="CopilotQuota" DisplayName="Copilot Quota" AllowMultiple="false" IsCustomizable="true"
                               Description="Remaining GitHub Copilot AI credits and next reset."
                               AdditionalInfoUri="https://github.com/settings/billing/ai_usage">
                     <Capabilities><Capability><Size Name="small" /><Size Name="medium" /><Size Name="large" /></Capability></Capabilities>

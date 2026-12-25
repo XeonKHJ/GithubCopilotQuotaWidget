@@ -121,6 +121,11 @@ void Test() {
     data = JsonObject::Parse(CardData(ready, {}, {0, true, L"ABCD-1234", L"https://github.com/login/device"}));
     Check(data.GetNamedBoolean(L"signingIn") && data.GetNamedString(L"signInCode") == L"ABCD-1234" &&
         !data.GetNamedBoolean(L"canConnect"), "sign-in code is shown inside the card");
+    data = JsonObject::Parse(SettingsData(L"octocat", true));
+    Check(data.GetNamedBoolean(L"connected") && data.GetNamedString(L"account") == L"Signed in as octocat" &&
+        data.GetNamedString(L"apps") == AuthorizedAppsUrl, "settings show the signed-in account");
+    Check(JsonObject::Parse(SettingsData(L"octocat", false)).GetNamedString(L"account") == L"Not connected",
+        "settings after sign-out do not keep the old account");
     std::wstring templateText = CardTemplate;
     Check(templateText.find(L"\"$when\":\"${!signingIn && !canConnect && $host.widgetSize == 'large'}\"") != templateText.npos &&
         templateText.find(L"\"$data\":\"${models}\"") != templateText.npos,

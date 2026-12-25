@@ -329,6 +329,16 @@ bool Connected() {
     return true;
 }
 
+std::wstring Account() {
+    auto stored = ReadStored();
+    return stored ? stored->login : L"";
+}
+
+bool SignOut() {
+    TokenLock lock;
+    return CredDeleteW(CredentialTarget, CRED_TYPE_GENERIC, 0) || GetLastError() == ERROR_NOT_FOUND;
+}
+
 quota::Reading ReadQuota() {
     std::wstring login;
     Secret<std::wstring> token;

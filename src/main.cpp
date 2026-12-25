@@ -37,9 +37,10 @@ WidgetUpdateRequestOptions MakeUpdate(hstring const& id, quota::Reading const& r
 struct State {
     std::mutex mutex;
     std::map<std::wstring, size_t> pages;
+    std::set<std::wstring> customizing;
     bool signingIn{};
     std::shared_ptr<std::atomic<bool>> cancelSignIn;
-    std::wstring signInCode, signInUri, notice;
+    std::wstring signInCode, signInUri, notice, settingsNotice;
     std::atomic<bool> dirty{};
 };
 
@@ -60,7 +61,23 @@ quota::View ViewFor(hstring const& id) {
     return view;
 }
 
-struct Provider : implements<Provider, IWidgetProvider, no_module_lock> {
+bool Customizing(hstring const& id) {
+    auto& state = Shared();
+    std::scoped_lock lock(state.mutex);
+    return state.customizing.contains(std::wstring(id));
+}
+
+void SetCustomizing(hstring const& id, bool on) {
+    auto& state = Shared();
+    std::scoped_lock lock(state.mutex);
+    if (on) {
+        state.customizing.insert(std::wstring(id));
+        state.settingsNotice.clear();
+    }
+    else state.customizing.erase(std::wstring(id));
+}
+
+struct Provider : implements<Provider, IWidgetProvider, IWidgetProvider2, no_module_lock> {
     Provider() { CoAddRefServerProcess(); }
     ~Provider() { ReleaseServer(); }
     void CreateWidget(WidgetContext const& context) { Request(context, false, true); }
@@ -68,6 +85,13 @@ struct Provider : implements<Provider, IWidgetProvider, no_module_lock> {
         auto& state = Shared();
         std::scoped_lock lock(state.mutex);
         state.pages.erase(std::wstring(id));
+        state.customizing.erase(std::wstring(id));
+    }
+    void OnCustomizationRequested(WidgetCustomizationRequestedArgs const& args) {
+        const auto context = args.WidgetContext();
+        if (context.DefinitionId() != Definition) return;
+        SetCustomizing(context.Id(), true);
+        Repaint(context.Id());
     }
     void OnActionInvoked(WidgetActionInvokedArgs const& args) {
         const auto context = args.WidgetContext();
@@ -85,7 +109,15 @@ struct Provider : implements<Provider, IWidgetProvider, no_module_lock> {
             }
             Repaint(context.Id());
         }
-        else if (verb == L"connect") Connect(context.Id());
+        else if (verb == L"connect") {
+            SetCustomizing(context.Id(), false);
+            Connect(context.Id());
+        }
+        else if (verb == L"signOut") SignOut(context.Id());
+        else if (verb == L"exitCustomization") {
+            SetCustomizing(context.Id(), false);
+            Request(context, false);
+        }
         else if (verb == L"cancelConnect") {
             auto& state = Shared();
             std::scoped_lock lock(state.mutex);
@@ -113,7 +145,46 @@ private:
     }
 
     static void Publish(hstring const& id, quota::Reading const& reading) {
+        if (Customizing(id)) {
+            std::wstring notice;
+            {
+                auto& state = Shared();
+                std::scoped_lock lock(state.mutex);
+                notice = state.settingsNotice;
+            }
+            WidgetUpdateRequestOptions update{id};
+            update.Template(quota::SettingsTemplate);
+            update.Data(quota::SettingsData(models::Account(), models::Connected(), notice));
+            WidgetManager::GetDefault().UpdateWidget(update);
+            return;
+        }
         WidgetManager::GetDefault().UpdateWidget(MakeUpdate(id, reading, Billing(), ViewFor(id)));
+    }
+
+    fire_and_forget SignOut(hstring id) {
+        auto lifetime = get_strong();
+        try {
+            co_await resume_background();
+            auto& state = Shared();
+            {
+                std::scoped_lock lock(state.mutex);
+                if (state.cancelSignIn) *state.cancelSignIn = true;
+            }
+            std::scoped_lock lock(RefreshMutex());
+            const bool removed = models::SignOut();
+            Billing() = {};
+            Latest() = {quota::Status::NotConnected};
+            {
+                std::scoped_lock stateLock(state.mutex);
+                state.pages.clear();
+                state.notice.clear();
+                state.settingsNotice = removed ? L"" : L"Could not remove the saved GitHub token.";
+            }
+            state.dirty = true;
+            Publish(id, Latest());
+        } catch (...) {
+            OutputDebugStringW(L"Copilot Quota: sign-out failed.\n");
+        }
     }
 
     fire_and_forget Repaint(hstring id) {

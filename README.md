@@ -28,7 +28,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Test -Regis
 
 ## 连接 GitHub 与按模型查看
 
-在卡片上点击 **Connect GitHub**（任意尺寸）：卡片里会显示授权码（已复制到剪贴板），浏览器同时打开 GitHub 设备授权页，粘贴并点 **Authorize** 即可；也可点卡片里的 **Open GitHub sign-in** 或 **Cancel**。授权完成后卡片自动刷新。授权使用本项目的 GitHub App（Client ID `Iv23liMP4cA89oXogYqq`），只申请 **Plan: Read-only** 权限，用于读取 Copilot 额度和[个人 AI credit 账单报表](https://docs.github.com/en/rest/billing/usage#get-billing-ai-credit-usage-report-for-a-user)。令牌约 8 小时过期，会自动用刷新令牌续期，保存在 Windows 凭据管理器（`CopilotQuotaWidget.GitHubBilling`）中；删除该凭据或在 GitHub **Settings → Applications → Authorized GitHub Apps** 撤销即可断开。旧版保存的 classic PAT 仍可使用。未连接或授权过期时，卡片显示 “Not connected” / “Sign-in expired” 和连接入口，不会显示为零。
+在卡片上点击 **Connect GitHub**（任意尺寸）：卡片里会显示授权码（已复制到剪贴板），浏览器同时打开 GitHub 设备授权页，粘贴并点 **Authorize** 即可；也可点卡片里的 **Open GitHub sign-in** 或 **Cancel**。授权完成后卡片自动刷新。授权使用本项目的 GitHub App（Client ID `Iv23liMP4cA89oXogYqq`），只申请 **Plan: Read-only** 权限，用于读取 Copilot 额度和[个人 AI credit 账单报表](https://docs.github.com/en/rest/billing/usage#get-billing-ai-credit-usage-report-for-a-user)。令牌约 8 小时过期，会自动用刷新令牌续期，保存在 Windows 凭据管理器（`CopilotQuotaWidget.GitHubBilling`）中。要登出，在卡片右上角 **⋯ → 自定义小组件** 点 **Sign out**（删除本机保存的令牌），再点 **Done** 返回；该页面也可重新 **Connect GitHub**，并有 **Authorized GitHub Apps** 链接，可在 GitHub 上一并撤销授权。旧版保存的 classic PAT 仍可使用。未连接或授权过期时，卡片显示 “Not connected” / “Sign-in expired” 和连接入口，不会显示为零。
 
 Model usage 列出 GitHub 为该个人账单返回的本月（UTC）所有模型，按折扣前 credits 排序；翻页只重绘卡片，不重新请求。折扣前用量不等于计划额度扣减，且账单数据可能延迟；组织代付的模型明细不会出现在个人报表里。
 
