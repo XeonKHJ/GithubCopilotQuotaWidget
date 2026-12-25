@@ -20,24 +20,12 @@ void Check(bool condition, char const* description) {
 }
 
 void Test() {
-    std::string bytes = "content-length: 2\r\n\r";
-    std::string body;
-    Check(TakeFrame(bytes, body) == Frame::Incomplete, "fragmented header");
-    bytes += "\n{";
-    Check(TakeFrame(bytes, body) == Frame::Incomplete, "fragmented body");
-    bytes += "}Content-Length: 4\r\n\r\nnull";
-    Check(TakeFrame(bytes, body) == Frame::Complete && body == "{}", "first frame");
-    Check(TakeFrame(bytes, body) == Frame::Complete && body == "null" && bytes.empty(), "buffered second frame");
-    bytes = "Content-Length: 99999999\r\n\r\n";
-    Check(TakeFrame(bytes, body) == Frame::Invalid, "oversize frame");
-
-    auto ready = ParseReply(JsonObject::Parse(LR"({"result":{"quotaSnapshots":{
-      "chat":{"isUnlimitedEntitlement":true},
-      "premium_interactions":{"isUnlimitedEntitlement":false,"tokenBasedBilling":true,
-        "remainingPercentage":11.9,"usedRequests":1321.5,"entitlementRequests":1500,"resetDate":"2099-01-01T00:00:00.000Z"}
-    }}})"));
-    Check(ready.status == Status::Ready && ready.balance && ready.balance->credits && ready.balance->reset,
-        "AI credits, correct snapshot and UTC reset");
+    auto ready = ParseAccount(JsonObject::Parse(LR"({"quota_reset_date":"2099-01-01","quota_reset_date_utc":"2099-01-01T00:00:00.000Z",
+      "quota_snapshots":{"chat":{"unlimited":true},
+        "premium_interactions":{"unlimited":false,"token_based_billing":true,"percent_remaining":11.9,"credits_used":1321.5,
+          "entitlement":1500,"overage_count":0,"overage_entitlement":1000,"overage_permitted":true}}})"));
+    Check(ready.status == Status::Ready && ready.balance && ready.balance->credits && ready.balance->reset &&
+        ready.balance->overageBudget == 1000 && ready.balance->overagePermitted, "account snapshot with UTC reset and budget");
     auto data = JsonObject::Parse(CardData(ready));
     Check(data.GetNamedString(L"title") == L"Included credits" && data.GetNamedString(L"used") == L"1,321.5" &&
         data.GetNamedString(L"allowance") == L" / 1,500 AI credits", "included credits show used over total");
@@ -46,6 +34,9 @@ void Test() {
     Check(data.GetNamedString(L"footer") == L"Resets Jan 01 UTC" &&
         std::wstring_view(data.GetNamedString(L"refreshed")).starts_with(L"Updated "),
         "formatted reset date");
+    Check(data.GetNamedString(L"extraValue") == L"$0" && data.GetNamedString(L"extraBudget") == L" / $10 budget" &&
+        data.GetNamedString(L"extraStatus") == L"Enabled" && data.GetNamedBoolean(L"hasExtraMeter") &&
+        !data.GetNamedBoolean(L"canConnect"), "additional usage shows the account budget");
     const auto refreshed = std::wstring(data.GetNamedString(L"refreshed"));
     ready.status = Status::Unavailable;
     data = JsonObject::Parse(CardData(ready));
@@ -53,30 +44,40 @@ void Test() {
     Check(JsonObject::Parse(CardData({Status::Loading})).GetNamedString(L"refreshed") == L"Not refreshed yet",
         "loading does not report a false refresh time");
 
-    auto current = ParseReply(JsonObject::Parse(LR"({"result":{"details":{"provider":"copilot","snapshots":{
-      "premium_interactions":{"isUnlimitedEntitlement":false,"remainingPercentage":0,
-        "usedRequests":300,"entitlementRequests":300}
-    }}}})"));
-    data = JsonObject::Parse(CardData(current));
-    Check(data.GetNamedNumber(L"leftWidth") == 0 &&
-        data.GetNamedNumber(L"usedWidth") == 100 && data.GetNamedString(L"used") == L"300" &&
-        data.GetNamedString(L"allowance") == L" / 300 requests",
-        "exhausted legacy allowance");
-    current.balance->remaining = 100;
-    Check(JsonObject::Parse(CardData(current)).GetNamedNumber(L"usedWidth") == 0, "unused allowance has no fill");
-    Check(!ParseReply(JsonObject::Parse(LR"({"result":{"quotaSnapshots":{"premium_interactions":{
-      "remainingPercentage":90,"entitlementRequests":1500
-    }}}})")).balance, "missing amount is not shown as zero");
-    Check(!ParseReply(JsonObject::Parse(LR"({"result":{"quotaSnapshots":{"premium_interactions":{
-      "remainingPercentage":90,"entitlementRequests":1500,"usedRequests":150,"resetDate":"2000-01-01"
-    }}}})")).balance, "expired snapshot is rejected");
-    Check(ParseReply(JsonObject::Parse(LR"({"error":{"code":-32601}})")).status == Status::UpdateCli, "outdated CLI");
-    Check(ParseReply(JsonObject::Parse(LR"({"error":{"message":"Not authenticated"}})")).status == Status::SignIn, "signed out");
-    auto unlimited = ParseReply(JsonObject::Parse(LR"({"result":{"quotaSnapshots":{"premium_interactions":{
-      "isUnlimitedEntitlement":true
-    }}}})"));
+    auto derived = ParseAccount(JsonObject::Parse(LR"({"quota_snapshots":{"premium_interactions":{
+      "percent_remaining":0,"quota_remaining":0,"entitlement":300,"overage_count":95,"overage_entitlement":100}}})"));
+    data = JsonObject::Parse(CardData(derived));
+    Check(data.GetNamedNumber(L"leftWidth") == 0 && data.GetNamedNumber(L"usedWidth") == 100 &&
+        data.GetNamedString(L"used") == L"300" && data.GetNamedString(L"allowance") == L" / 300 requests",
+        "used is derived from the remaining quota for legacy requests");
+    Check(data.GetNamedString(L"extraValue") == L"$0.95" && data.GetNamedString(L"extraStyle") == L"attention" &&
+        data.GetNamedString(L"extraStatus") == L"Disabled", "overage near the budget is highlighted");
+    Check(!ParseAccount(JsonObject::Parse(LR"({"quota_snapshots":{"premium_interactions":{
+      "percent_remaining":90,"entitlement":1500}}})")).balance, "missing amount is not shown as zero");
+    Check(!ParseAccount(JsonObject::Parse(LR"({"quota_reset_date":"2000-01-01","quota_snapshots":{"premium_interactions":{
+      "percent_remaining":90,"entitlement":1500,"credits_used":150}}})")).balance, "expired snapshot is rejected");
+    auto unlimited = ParseAccount(JsonObject::Parse(LR"({"quota_snapshots":{"premium_interactions":{"unlimited":true}}})"));
     data = JsonObject::Parse(CardData(unlimited));
     Check(data.GetNamedString(L"value") == L"Unlimited" && !data.GetNamedBoolean(L"hasMeter"), "unlimited display");
+
+    data = JsonObject::Parse(CardData({Status::NotConnected}));
+    Check(data.GetNamedString(L"value") == L"Not connected" && data.GetNamedBoolean(L"canConnect") &&
+        !data.GetNamedBoolean(L"hasUsed") && !data.GetNamedBoolean(L"hasAdditional"), "disconnected card invites connection");
+    Billing report;
+    report.ok = report.connected = true;
+    report.included = 13317;
+    report.additionalAmount = 1.25;
+    const auto now = std::chrono::sys_days{std::chrono::year{2026} / 12 / 15};
+    auto fallback = FromBilling(report, now);
+    Check(fallback.balance && fallback.balance->partial && fallback.balance->used == 13317 &&
+        *fallback.balance->reset == std::chrono::sys_days{std::chrono::year{2027} / 1 / 1}, "billing fallback is partial");
+    data = JsonObject::Parse(CardData(fallback, report));
+    Check(data.GetNamedBoolean(L"hasUsed") && !data.GetNamedBoolean(L"hasMeter") &&
+        data.GetNamedString(L"allowance") == L" AI credits used" && data.GetNamedString(L"extraValue") == L"$1.25" &&
+        data.GetNamedString(L"extraBudget") == L" spent this month" && !data.GetNamedBoolean(L"hasExtraMeter") &&
+        std::wstring_view(data.GetNamedString(L"footer")).ends_with(L"Total allowance unavailable"),
+        "billing fallback shows usage without inventing a total or budget");
+    Check(!FromBilling({}, now).balance, "failed billing report has no fallback");
     auto cardBody = JsonObject::Parse(CardTemplate).GetNamedArray(L"body");
     auto bottom = cardBody.GetObjectAt(cardBody.Size() - 1).GetNamedArray(L"items");
     auto linkArea = bottom.GetObjectAt(1);
@@ -120,12 +121,8 @@ void Test() {
     data = JsonObject::Parse(CardData(ready, {}, {0, true, L"ABCD-1234", L"https://github.com/login/device"}));
     Check(data.GetNamedBoolean(L"signingIn") && data.GetNamedString(L"signInCode") == L"ABCD-1234" &&
         !data.GetNamedBoolean(L"canConnect"), "sign-in code is shown inside the card");
-    data = JsonObject::Parse(CardData(ready));
-    Check(data.GetNamedString(L"extraValue") == L"$0" &&
-        !data.GetNamedBoolean(L"hasModels") && data.GetNamedBoolean(L"canConnect"),
-        "without billing, additional usage falls back to CLI overage and models invite connection");
     std::wstring templateText = CardTemplate;
-    Check(templateText.find(L"\"$when\":\"${$host.widgetSize == 'large'}\"") != templateText.npos &&
+    Check(templateText.find(L"\"$when\":\"${!signingIn && !canConnect && $host.widgetSize == 'large'}\"") != templateText.npos &&
         templateText.find(L"\"$data\":\"${models}\"") != templateText.npos,
         "model usage is large-only");
 }
@@ -198,7 +195,7 @@ int wmain(int argc, wchar_t** argv) {
         winrt::init_apartment();
         if (argc > 1 && std::wstring_view(argv[1]) == L"--live") {
             const auto start = std::chrono::steady_clock::now();
-            const auto result = ReadBalance();
+            const auto result = models::ReadQuota();
             if (!result.balance) {
                 std::fprintf(stderr, "Live quota unavailable (status %d).\n", static_cast<int>(result.status));
                 return 2;
@@ -215,7 +212,7 @@ int wmain(int argc, wchar_t** argv) {
             TestPlatform();
         } else {
             Test();
-            std::puts("Quota parser, RPC framing and card data tests passed.");
+            std::puts("Account parser, billing fallback and card data tests passed.");
         }
         winrt::uninit_apartment();
         return 0;

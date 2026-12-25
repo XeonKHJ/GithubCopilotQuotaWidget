@@ -12,7 +12,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Test
 
 The build script restores pinned NuGet packages to `.packages`, generates C++/WinRT headers and preview assets, and builds the provider and an unsigned MSIX under `out`. `-Test` also builds and runs the native test executable against synthetic quota and billing data; it does not need a signed-in account. Do not commit the caches, generated output, or local signing material.
 
-Use `-Test -Live` only when a Copilot CLI login is available. It checks a real CLI quota request, not browser authorization or the billing API.
+Use `-Test -Live` only after connecting GitHub in the widget. It checks a real account quota request with the stored token, not the device flow or the billing report.
 
 ## Check a local package update
 
@@ -24,6 +24,6 @@ Add-AppxPackage -Register '.\out\package-<version>\AppxManifest.xml' -ForceTarge
 .\out\QuotaTests.exe --platform
 ```
 
-Keep the registered staging directory in place. The `--platform` diagnostic checks packaged activation, Widgets API access, and a real CLI quota read. For an extension discovery and provider lifecycle check before pinning, use `.\out\QuotaTests.exe --registration`.
+Keep the registered staging directory in place. The `--platform` diagnostic checks packaged activation, Widgets API access, and a real account quota read. For an extension discovery and provider lifecycle check before pinning, use `.\out\QuotaTests.exe --registration`.
 
 On an unlocked desktop, refresh the card in Win+W. For layout changes, verify the available widget sizes: Included credits stays visible, Additional usage appears at medium and large, and Model usage appears only at large. Check one forward and backward page, the centered footer link, and clipping. For auth changes, check Connect, cancellation, and success using a test account without exposing tokens or altering someone else's saved credentials.

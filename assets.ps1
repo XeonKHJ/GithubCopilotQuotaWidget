@@ -66,8 +66,10 @@ foreach ($dark in @($true, $false)) {
         Fill-Round $g $accent 20 108 73 4 2
         Text $g 'Resets Jan 01 UTC' 18 118 12 $muted
         Text $g 'Additional usage' 18 150 15 $fg -Bold
+        Text $g 'Enabled' 232 152 12 $muted
         Text $g '$0' 18 170 24 $fg -Bold
-        Text $g 'spent this month' 50 183 12 $muted
+        Text $g '/ $10 budget' 50 183 12 $muted
+        Fill-Round $g $track 20 210 260 4 2
         Text $g 'Updated 09:41:08 / Refresh' 78 255 12 $muted
         Text $g 'GitHub token usage' 97 275 12 $accent
         Fill-Round $g $accent 99 290 102 1 0.5

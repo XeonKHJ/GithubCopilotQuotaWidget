@@ -8,14 +8,14 @@ The Windows Widgets board hosts and renders an Adaptive Card. The package regist
 | --- | --- |
 | [AppxManifest.xml](../AppxManifest.xml) | Package identity, Widgets definition and sizes, COM server, and runtime dependency. |
 | [src/main.cpp](../src/main.cpp) | Provider activation, action dispatch, refresh throttling, in-memory readings and page state, publishing updates. |
-| [src/quota.cpp](../src/quota.cpp) | CLI discovery and process lifetime, JSON-RPC framing and parsing, card template and data. |
-| [src/models.cpp](../src/models.cpp) | GitHub device authorization, credential storage and renewal, personal billing report parsing and aggregation. |
+| [src/quota.cpp](../src/quota.cpp) | Account quota parsing, billing fallback reading, card template and data. |
+| [src/models.cpp](../src/models.cpp) | GitHub device authorization, credential storage and renewal, account quota request, personal billing report parsing and aggregation. |
 | [src/tests.cpp](../src/tests.cpp) | Offline regressions and opt-in live/platform diagnostics. |
 | [build.ps1](../build.ps1), [assets.ps1](../assets.ps1) | Dependency restore, compilation, asset generation, and packaging. |
 
 ## Data flow
 
-1. On activation or manual refresh, the provider starts the signed-in Copilot CLI in headless mode and calls `account.getQuota` over stdin/stdout. The CLI supplies included usage, entitlement, remaining percentage, and reset time. A failed refresh may retain an unexpired cached reading, labeled as cached.
-2. When connected, the provider requests the current UTC month's personal AI credit report from GitHub. Gross credit quantities rank the model rows; net amounts report billed additional spend. Without a successful billing reading the card estimates extra spend from CLI overage at $0.01 per credit. Budget configuration stays on GitHub.
-3. Connect uses a GitHub App user access token with read-only Plan permission. The card shows the device code and opens GitHub in the user's browser; access and refresh tokens are stored in Windows Credential Manager, not in card data. The CLI and browser sessions are independent; use the same GitHub account when comparing totals with model data. Organization-paid activity is outside the personal report.
+1. Every reading uses one GitHub App user access token with read-only Plan permission. Connect shows the device code in the card and opens GitHub in the user's browser; access and refresh tokens are stored in Windows Credential Manager, not in card data. Without a token the card reports Not connected or Sign-in expired, never zero.
+2. On activation or manual refresh, the provider calls `GET /copilot_internal/user`, the undocumented endpoint used by GitHub's Copilot clients. `quota_snapshots.premium_interactions` supplies used credits, entitlement, remaining percentage, overage count, overage entitlement (the additional-usage budget at $0.01 per credit), and whether overage is permitted; `quota_reset_date_utc` supplies the reset. A failed refresh may retain an unexpired cached reading, labeled as cached.
+3. When connected, the provider requests the current UTC month's personal AI credit report at most every five minutes or on manual refresh. Gross credit quantities rank the model rows; net amounts report billed additional spend. If the internal endpoint fails, the card falls back to a partial reading from this report: included use is the discounted (gross minus net) credits, with no total, remaining share, or budget. Organization-paid activity is outside the personal report.
 4. The provider publishes the template and JSON data together. Template conditions use the host's widget size; the progress meter uses Adaptive Card columns. Model pagination republishes the cached data without making a new billing request. Windows renders the card and owns its layout and accessibility.

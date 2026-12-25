@@ -203,9 +203,12 @@ private:
                 if (billing.ok || !Billing().ok || !billing.connected) Billing() = std::move(billing);
                 lastBilling = std::chrono::steady_clock::now();
             }
-            auto fresh = quota::ReadBalance();
-            if (fresh.balance || fresh.status == quota::Status::SignIn ||
-                fresh.status == quota::Status::MissingCli || !latest.balance ||
+            auto fresh = models::ReadQuota();
+            if (!fresh.balance && fresh.status == quota::Status::Unavailable && Billing().ok) {
+                fresh = quota::FromBilling(Billing(), quota::Clock::now());
+            }
+            if (fresh.balance || fresh.status == quota::Status::NotConnected ||
+                fresh.status == quota::Status::Reconnect || !latest.balance ||
                 (latest.balance->reset && *latest.balance->reset <= quota::Clock::now())) {
                 latest = std::move(fresh);
             } else {
@@ -267,7 +270,7 @@ int CheckPlatform() {
             auto manager = WidgetManager::GetDefault();
             if (!manager) return 1;
             manager.GetWidgetInfos();
-            const auto reading = quota::ReadBalance();
+            const auto reading = models::ReadQuota();
             if (!reading.balance) return 2;
             auto update = MakeUpdate(L"00000000-0000-0000-0000-000000000000", reading);
             return update.Template().empty() || update.Data().empty() ? 3 : 0;

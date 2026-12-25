@@ -329,11 +329,32 @@ bool Connected() {
     return true;
 }
 
+quota::Reading ReadQuota() {
+    std::wstring login;
+    Secret<std::wstring> token;
+    switch (Authorize(login, token)) {
+    case Auth::Missing: return {quota::Status::NotConnected};
+    case Auth::Reconnect: return {quota::Status::Reconnect};
+    case Auth::Offline: return {};
+    case Auth::Ok: break;
+    }
+    // Undocumented endpoint used by GitHub's Copilot clients; callers fall back to the billing report.
+    Secret<std::wstring> headers{L"Authorization: Bearer " + token.value + ApiHeaders};
+    auto response = Send(L"api.github.com", L"GET", L"/copilot_internal/user", headers.value, {});
+    if (!response || response->status != 200) return {};
+    try {
+        auto object = ParseObject(*response);
+        return object ? quota::ParseAccount(object) : quota::Reading{};
+    } catch (hresult_error const&) {
+        return {};
+    }
+}
+
 quota::Billing ReadBilling() {
     std::wstring login;
     Secret<std::wstring> token;
     switch (Authorize(login, token)) {
-    case Auth::Missing: return Fail(L"Per-model usage needs GitHub billing access.", false);
+    case Auth::Missing: return Fail(L"Connect GitHub to show model usage.", false);
     case Auth::Reconnect: return Fail(L"GitHub sign-in expired. Connect again.", false);
     case Auth::Offline: return Fail(L"Could not reach GitHub. Try Refresh.");
     case Auth::Ok: break;
@@ -357,7 +378,10 @@ quota::Billing ReadBilling() {
     billing.connected = true;
     billing.ok = true;
     billing.models = Parse(JsonObject::Parse(to_hstring(response->body.value)));
-    for (const auto& row : billing.models) billing.additionalAmount += row.additionalAmount;
+    for (const auto& row : billing.models) {
+        billing.additionalAmount += row.additionalAmount;
+        billing.included += std::max(0.0, row.credits - row.additional);
+    }
     static constexpr wchar_t const* Months[]{L"Jan", L"Feb", L"Mar", L"Apr", L"May", L"Jun",
         L"Jul", L"Aug", L"Sep", L"Oct", L"Nov", L"Dec"};
     const auto month = Months[(now.wMonth + 11) % 12];

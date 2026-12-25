@@ -15,8 +15,11 @@ struct Balance {
     double used{};
     double entitlement{};
     double overage{};
+    double overageBudget{};
+    bool overagePermitted{};
     bool unlimited{};
     bool credits{};
+    bool partial{};
     std::optional<Clock::time_point> reset;
 };
 
@@ -34,20 +37,19 @@ struct Billing {
     std::wstring message;
     std::wstring period;
     std::vector<ModelUsage> models;
+    double included{};
     double additionalAmount{};
 };
 
-enum class Status { Ready, Loading, MissingCli, SignIn, UpdateCli, Unavailable };
+enum class Status { Ready, Loading, NotConnected, Reconnect, Unavailable };
 struct Reading {
     Status status{Status::Unavailable};
     std::optional<Balance> balance;
     Clock::time_point fetched{};
 };
 
-enum class Frame { Incomplete, Complete, Invalid };
-Frame TakeFrame(std::string& buffer, std::string& body);
-Reading ParseReply(winrt::Windows::Data::Json::JsonObject const& reply);
-Reading ReadBalance();
+Reading ParseAccount(winrt::Windows::Data::Json::JsonObject const& user);
+Reading FromBilling(Billing const& billing, Clock::time_point now);
 struct View {
     size_t page{};
     bool signingIn{};
