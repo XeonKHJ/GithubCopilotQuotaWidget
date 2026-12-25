@@ -59,7 +59,7 @@ winrt::hstring CardData(Reading const& reading, Billing const& billing = {}, Vie
 std::wstring Number(double value);
 std::wstring Money(double value);
 extern wchar_t const CardTemplate[];
-winrt::hstring SettingsData(std::wstring_view login, bool connected, std::wstring_view notice = {});
+winrt::hstring SettingsData(std::wstring_view login, bool connected);
 extern wchar_t const SettingsTemplate[];
 inline constexpr wchar_t AuthorizedAppsUrl[] = L"https://github.com/settings/apps/authorizations";
 inline constexpr wchar_t BillingUrl[] = L"https://github.com/settings/billing/ai_usage?period=3&group=7&chart_selection=2&view=models";

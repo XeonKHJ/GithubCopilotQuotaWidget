@@ -8,7 +8,6 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
-#include <set>
 #include <map>
 #include <winrt/Microsoft.Windows.Widgets.Providers.h>
 #include <winrt/Windows.Foundation.h>
@@ -37,10 +36,15 @@ WidgetUpdateRequestOptions MakeUpdate(hstring const& id, quota::Reading const& r
 struct State {
     std::mutex mutex;
     std::map<std::wstring, size_t> pages;
-    std::set<std::wstring> customizing;
+    // Widget id -> whether the settings card has been sent to the board's customization dialog.
+    std::map<std::wstring, bool> customizing;
+    // Widget ids whose customization dialog is opening; the board re-activates them right after.
+    std::map<std::wstring, std::chrono::steady_clock::time_point> transitions;
+    // Widget ids that just left customization; the board re-activates them once the dialog closes.
+    std::map<std::wstring, std::chrono::steady_clock::time_point> closing;
     bool signingIn{};
     std::shared_ptr<std::atomic<bool>> cancelSignIn;
-    std::wstring signInCode, signInUri, notice, settingsNotice;
+    std::wstring signInCode, signInUri, notice;
     std::atomic<bool> dirty{};
 };
 
@@ -67,14 +71,58 @@ bool Customizing(hstring const& id) {
     return state.customizing.contains(std::wstring(id));
 }
 
-void SetCustomizing(hstring const& id, bool on) {
+std::chrono::steady_clock::time_point BeginCustomization(hstring const& id) {
     auto& state = Shared();
     std::scoped_lock lock(state.mutex);
-    if (on) {
-        state.customizing.insert(std::wstring(id));
-        state.settingsNotice.clear();
-    }
-    else state.customizing.erase(std::wstring(id));
+    const std::wstring key(id);
+    state.customizing[key] = false;
+    state.closing.erase(key);
+    return state.transitions[key] = std::chrono::steady_clock::now();
+}
+
+void EndCustomization(hstring const& id) {
+    auto& state = Shared();
+    std::scoped_lock lock(state.mutex);
+    state.customizing.erase(std::wstring(id));
+    state.closing[std::wstring(id)] = std::chrono::steady_clock::now();
+}
+
+// The activation that follows Done only re-shows content that was just published.
+bool JustClosed(hstring const& id) {
+    auto& state = Shared();
+    std::scoped_lock lock(state.mutex);
+    auto found = state.closing.find(std::wstring(id));
+    if (found == state.closing.end()) return false;
+    const bool recent = std::chrono::steady_clock::now() - found->second < 3s;
+    state.closing.erase(found);
+    return recent;
+}
+
+// Consumes a pending transition. Returns true when the caller should send the one update for it.
+bool EndTransition(hstring const& id, std::optional<std::chrono::steady_clock::time_point> started = {}) {
+    auto& state = Shared();
+    std::scoped_lock lock(state.mutex);
+    auto found = state.transitions.find(std::wstring(id));
+    if (found == state.transitions.end() || (started && found->second != *started)) return false;
+    const bool recent = std::chrono::steady_clock::now() - found->second < 3s;
+    state.transitions.erase(found);
+    return recent;
+}
+
+bool Transitioning(hstring const& id) {
+    auto& state = Shared();
+    std::scoped_lock lock(state.mutex);
+    return state.transitions.contains(std::wstring(id));
+}
+
+// An activation after the settings card was shown means the dialog was dismissed without Done.
+bool DialogDismissed(hstring const& id) {
+    auto& state = Shared();
+    std::scoped_lock lock(state.mutex);
+    auto found = state.customizing.find(std::wstring(id));
+    if (found == state.customizing.end() || !found->second) return false;
+    state.customizing.erase(found);
+    return true;
 }
 
 struct Provider : implements<Provider, IWidgetProvider, IWidgetProvider2, no_module_lock> {
@@ -86,12 +134,18 @@ struct Provider : implements<Provider, IWidgetProvider, IWidgetProvider2, no_mod
         std::scoped_lock lock(state.mutex);
         state.pages.erase(std::wstring(id));
         state.customizing.erase(std::wstring(id));
+        state.transitions.erase(std::wstring(id));
+        state.closing.erase(std::wstring(id));
     }
+    // The board opens a dialog for customization and immediately deactivates and re-activates the widget.
+    // Sending more than one update while it rebuilds the dialog can crash WidgetBoard, so each transition
+    // publishes once: on that activation, or after a short fallback delay if it never arrives. Done publishes
+    // the card immediately (any update closes the dialog) and skips the next activation; Sign out and Connect
+    // likewise leave customization before they update the card.
     void OnCustomizationRequested(WidgetCustomizationRequestedArgs const& args) {
         const auto context = args.WidgetContext();
         if (context.DefinitionId() != Definition) return;
-        SetCustomizing(context.Id(), true);
-        Repaint(context.Id());
+        Settle(context.Id(), BeginCustomization(context.Id()));
     }
     void OnActionInvoked(WidgetActionInvokedArgs const& args) {
         const auto context = args.WidgetContext();
@@ -110,12 +164,15 @@ struct Provider : implements<Provider, IWidgetProvider, IWidgetProvider2, no_mod
             Repaint(context.Id());
         }
         else if (verb == L"connect") {
-            SetCustomizing(context.Id(), false);
+            EndCustomization(context.Id());
             Connect(context.Id());
         }
-        else if (verb == L"signOut") SignOut(context.Id());
+        else if (verb == L"signOut") {
+            EndCustomization(context.Id());
+            SignOut(context.Id());
+        }
         else if (verb == L"exitCustomization") {
-            SetCustomizing(context.Id(), false);
+            EndCustomization(context.Id());
             Request(context, false);
         }
         else if (verb == L"cancelConnect") {
@@ -125,7 +182,18 @@ struct Provider : implements<Provider, IWidgetProvider, IWidgetProvider2, no_mod
         }
     }
     void OnWidgetContextChanged(WidgetContextChangedArgs const&) {}
-    void Activate(WidgetContext const& context) { Request(context, false); }
+    void Activate(WidgetContext const& context) {
+        if (context.DefinitionId() != Definition) return;
+        const auto id = context.Id();
+        if (EndTransition(id)) {
+            ShowSettings(id);
+            return;
+        }
+        if (JustClosed(id)) return;
+        DialogDismissed(id);
+        if (Customizing(id)) return;
+        Request(context, false);
+    }
     void Deactivate(hstring const&) {}
 
 private:
@@ -144,21 +212,39 @@ private:
         return mutex;
     }
 
+    static void Send(WidgetUpdateRequestOptions const& update) {
+        static std::mutex mutex;
+        std::scoped_lock lock(mutex);
+        WidgetManager::GetDefault().UpdateWidget(update);
+    }
+
     static void Publish(hstring const& id, quota::Reading const& reading) {
-        if (Customizing(id)) {
-            std::wstring notice;
-            {
-                auto& state = Shared();
-                std::scoped_lock lock(state.mutex);
-                notice = state.settingsNotice;
-            }
-            WidgetUpdateRequestOptions update{id};
-            update.Template(quota::SettingsTemplate);
-            update.Data(quota::SettingsData(models::Account(), models::Connected(), notice));
-            WidgetManager::GetDefault().UpdateWidget(update);
-            return;
+        if (Customizing(id) || Transitioning(id)) return;
+        Send(MakeUpdate(id, reading, Billing(), ViewFor(id)));
+    }
+
+    static void ShowSettings(hstring const& id) {
+        {
+            auto& state = Shared();
+            std::scoped_lock lock(state.mutex);
+            auto found = state.customizing.find(std::wstring(id));
+            if (found == state.customizing.end()) return;
+            found->second = true;
         }
-        WidgetManager::GetDefault().UpdateWidget(MakeUpdate(id, reading, Billing(), ViewFor(id)));
+        WidgetUpdateRequestOptions update{id};
+        update.Template(quota::SettingsTemplate);
+        update.Data(quota::SettingsData(models::Account(), models::Connected()));
+        Send(update);
+    }
+
+    fire_and_forget Settle(hstring id, std::chrono::steady_clock::time_point started) {
+        auto lifetime = get_strong();
+        try {
+            co_await winrt::resume_after(1s);
+            if (EndTransition(id, started)) ShowSettings(id);
+        } catch (...) {
+            OutputDebugStringW(L"Copilot Quota: customization update failed.\n");
+        }
     }
 
     fire_and_forget SignOut(hstring id) {
@@ -177,8 +263,7 @@ private:
             {
                 std::scoped_lock stateLock(state.mutex);
                 state.pages.clear();
-                state.notice.clear();
-                state.settingsNotice = removed ? L"" : L"Could not remove the saved GitHub token.";
+                state.notice = removed ? L"" : L"Could not remove the saved GitHub token.";
             }
             state.dirty = true;
             Publish(id, Latest());
